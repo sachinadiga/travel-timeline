@@ -107,7 +107,7 @@ function build(data){
  let at=INTRO;
  trips.forEach((t,i)=>{t.start=at; t.len=(DUR-INTRO-OUTRO)*auto[i]/sum; at+=t.len; });
  let held=null;
- for(const t of trips){const v=fit(t.xy); const inside=held&&v.z-held.z<2.5&&t.xy.every(([x,y])=>{const s=256*2**held.z; return Math.abs(x-held.x)*s<W*.42&&Math.abs(y-held.y)*s<H*.32;});
+ for(const t of trips){const v=fit(t.xy); const inside=held&&v.z-held.z<2.5&&t.xy.every(([x,y])=>{const s=256*2**held.z; return Math.abs(x-held.x)*s<W*.35&&Math.abs(y-held.y)*s<H*.26;});
   if(!inside) held={x:v.x,y:v.y,z:v.z-.3}; t.view=held;}
  makePath();
 }
@@ -115,7 +115,7 @@ function build(data){
 function fit(xy){
  let a=1e9,b=-1e9,c=1e9,d=-1e9;
  for(const [x,y] of xy){a=Math.min(a,x);b=Math.max(b,x);c=Math.min(c,y);d=Math.max(d,y);}
- const s=Math.min(W*.76/Math.max(b-a,1e-6),H*.55/Math.max(d-c,1e-6),256*2**11);
+ const s=Math.min(W*.66/Math.max(b-a,1e-6),H*.48/Math.max(d-c,1e-6),256*2**11);
  return {x:(a+b)/2,y:(c+d)/2,z:Math.log2(s/256)};
 }
 const ease=k=>k<0?0:k>1?1:k*k*(3-2*k);
@@ -131,6 +131,17 @@ function makePath(){
   raw.push(v);}
  const R=45,K=[]; for(let i=-R;i<=R;i++)K.push(Math.exp(-i*i/(2*18*18))); const sum=K.reduce((a,b)=>a+b);
  path=raw.map((_,f)=>{let x=0,y=0,z=0; K.forEach((k,j)=>{const v=raw[Math.max(0,Math.min(N,f+j-R))]; x+=v.x*k;y+=v.y*k;z+=v.z*k;}); return {x:x/sum,y:y/sum,z:z/sum};});
+ keepInFrame(K,sum,R);
+}
+// smoothing makes the camera lag, so zoom out wherever the trip being drawn would leave the frame
+function keepInFrame(K,sum,R){
+ const need=path.map((v,f)=>{const t=f/30; let z=v.z;
+  for(const q of trips) if(t>=q.start&&t<q.start+q.len) for(const [x,y] of q.xy) z=Math.min(z,Math.log2(Math.min(W*.4/Math.max(Math.abs(x-v.x),1e-9),H*.3/Math.max(Math.abs(y-v.y),1e-9))/256));
+  return z;});
+ const at=(a,i)=>a[Math.max(0,Math.min(a.length-1,i))];
+ // lowest zoom nearby, then averaged: stays smooth and never zooms in past what is needed
+ const low=need.map((_,f)=>{let m=Infinity; for(let i=-R;i<=R;i++) m=Math.min(m,at(need,f+i)); return m;});
+ path.forEach((v,f)=>{v.z=K.reduce((a,k,j)=>a+k*at(low,f+j-R),0)/sum;});
 }
 const camera=t=>path[Math.max(0,Math.min(path.length-1,Math.round(t*30)))];
 
