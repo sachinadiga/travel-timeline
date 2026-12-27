@@ -5,8 +5,9 @@
 body{font-family:system-ui,sans-serif;background:#0d1117;color:#eee;margin:0;padding:16px;max-width:480px;margin:auto}
 label{display:block;margin:10px 0 4px;font-size:14px}input,select,button{font-size:16px;width:100%;box-sizing:border-box;padding:8px}
 button{margin-top:10px}canvas{width:100%;margin-top:12px;background:#000}a{color:#7cf;display:block;margin-top:10px}
-.credit{display:flex;align-items:center;justify-content:center;gap:10px;margin:24px auto 8px;padding:12px 20px;width:fit-content;border-radius:999px;text-decoration:none;color:#fff;background:linear-gradient(90deg,#5b3fd1,#c0287a,#d9602b);box-shadow:0 6px 20px rgba(192,40,122,.35);font-size:15px}
-.credit img{width:22px;height:22px;filter:brightness(0) invert(1)}
+.credit{display:flex;align-items:center;justify-content:center;gap:6px;margin:20px auto 4px;width:fit-content;text-decoration:none;color:#8b949e;font-size:13px}
+.credit b{font-weight:600}
+.credit img{width:14px;height:14px;filter:brightness(0) invert(1);opacity:.6}
 </style></head><body>
 <label>1. Timeline export (.json, stays on this device)</label><input type="file" id="file" accept=".json,application/json">
 <label>From</label><input type="date" id="from" value="2025-10-01">
@@ -177,11 +178,9 @@ function drawMap(v){
 let icon=null;
 {const img=new Image(); img.crossOrigin='anonymous'; img.onload=()=>{const c=document.createElement('canvas');c.width=c.height=44;const x=c.getContext('2d');x.drawImage(img,0,0,44,44);x.globalCompositeOperation='source-in';x.fillStyle='#fff';x.fillRect(0,0,44,44);icon=c;}; img.src='https://cdn.jsdelivr.net/npm/simple-icons@13/icons/instagram.svg';}
 function credit(y){
- g.font='700 36px system-ui,sans-serif'; g.textAlign='left'; g.textBaseline='middle';
- const a='Miles & memories by',b='sachin.adiga',wa=g.measureText(a).width,wb=g.measureText(b).width,mid=icon?44+14:0,w=wa+16+mid+wb,x=(W-w)/2;
- const grad=g.createLinearGradient(x-32,0,x+w+32,0); grad.addColorStop(0,'#5b3fd1'); grad.addColorStop(.55,'#c0287a'); grad.addColorStop(1,'#d9602b');
- g.beginPath(); g.roundRect(x-32,y-36,w+64,72,36); g.fillStyle=grad; g.fill(); g.lineWidth=3; g.strokeStyle='rgba(255,255,255,.7)'; g.stroke();
- g.fillStyle='#fff'; g.fillText(a,x,y+2); if(icon) g.drawImage(icon,x+wa+16,y-22); g.fillText(b,x+wa+16+mid,y+2); g.textBaseline='alphabetic';
+ g.save(); g.globalAlpha=.75; g.font='500 26px system-ui,sans-serif'; g.textAlign='left'; g.textBaseline='middle'; g.shadowColor='rgba(0,0,0,.9)'; g.shadowBlur=6;
+ const a='Miles & memories by',b='sachin.adiga',wa=g.measureText(a).width,wb=g.measureText(b).width,mid=icon?26+8:0,x=(W-wa-10-mid-wb)/2;
+ g.fillStyle='#fff'; g.fillText(a,x,y); if(icon) g.drawImage(icon,x+wa+10,y-13,26,26); g.fillText(b,x+wa+10+mid,y); g.restore();
 }
 // city names: GeoNames data, looked up on this device
 let cities=null,majors=[],place={t:-9,name:'',trip:-1};
@@ -242,7 +241,7 @@ function frame(t){
  text('2026 Travel Timeline',W/2,170,76);
  if(active) text(`Trip ${active.i+1} of ${trips.length} · ${day(active.q.t0)}`,W/2,255,44,active.q.color);
  else if(t>=DUR-OUTRO) text(`${trips.length} trips · ${day(Math.min(...trips.map(q=>q.t0)))} to ${day(Math.max(...trips.map(q=>q.t1)))}`,W/2,255,38);
- credit(325);
+ credit(1752);
  text(Math.round(total).toLocaleString('en-IN')+' km',W/2,1640,130);
  text('travelled on trips',W/2,1705,40);
  [...MAPS[source].credit,'Labels: (c) OpenStreetMap contributors, rendering (c) EOX','City names: GeoNames (CC BY 4.0), Natural Earth'].forEach((c,i)=>text(c,W/2,1798+i*30,21));
