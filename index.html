@@ -1,8 +1,10 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>2026 Travel Timeline</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Montserrat:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
-body{font-family:system-ui,sans-serif;background:#0d1117;color:#eee;margin:0;padding:16px;max-width:480px;margin:auto}
+body{font-family:Montserrat,system-ui,sans-serif;background:#0d1117;color:#eee;margin:0;padding:16px;max-width:480px;margin:auto}
 label{display:block;margin:10px 0 4px;font-size:14px}input,select,button{font-size:16px;width:100%;box-sizing:border-box;padding:8px}
 button{margin-top:10px}canvas{width:100%;margin-top:12px;background:#000}a{color:#7cf;display:block;margin-top:10px}
 .credit{display:flex;align-items:center;justify-content:center;gap:6px;margin:20px auto 4px;width:fit-content;text-decoration:none;color:#8b949e;font-size:13px}
@@ -41,23 +43,35 @@ const say=t=>$('msg').textContent=t;
 function ll(v){ if(!v) return null; if(typeof v==='object') v=v.latLng||v.LatLng||''; const n=String(v).replace('geo:','').match(/-?\d+(\.\d+)?/g); return n&&n.length>1?[+n[0],+n[1]]:null; }
 const e7=o=>o&&o.latitudeE7!=null?[o.latitudeE7/1e7,o.longitudeE7/1e7]:null;
 
+const MODES={fly:['✈️','Flight'],train:['🚆','Train'],metro:['🚇','Metro'],bus:['🚌','Bus'],car:['🚗','Road'],bike:['🏍️','Motorbike'],cycle:['🚲','Cycle'],walk:['🚶','Walk'],boat:['⛴️','Boat']};
+function modeOf(type){const t=String(type||'').toUpperCase();
+ return /FLY|FLIGHT/.test(t)?'fly':/SUBWAY|TRAM|METRO/.test(t)?'metro':/TRAIN|RAIL/.test(t)?'train':/BUS/.test(t)?'bus':/MOTORCYCL/.test(t)?'bike':/CYCL/.test(t)?'cycle':/WALK|RUN|HIK/.test(t)?'walk':/FERRY|BOAT|SAIL/.test(t)?'boat':/VEHICLE|DRIV|TAXI|CAR/.test(t)?'car':'';}
+// mode for one leg: what Timeline recorded, else judged from speed
+function legMode(moves,p,q){
+ const mid=q.t-Math.min(1000,(q.t-p.t)/2),d=km(p,q),v=d/Math.max((q.t-p.t)/36e5,1/60);
+ let lo=0,hi=moves.length; while(lo<hi){const m=(lo+hi)>>1; if(moves[m].a<=mid) lo=m+1; else hi=m;}
+ for(let i=lo-1;i>=0&&i>lo-6;i--) if(moves[i].b>=mid) return moves[i].m;
+ return d>150&&v>250?'fly':v<7&&d<5?'walk':'car';
+}
 function parse(data){
- const pts=[],stays=[];
+ const pts=[],stays=[],moves=[];
+ const move=(a,b,type)=>{const m=modeOf(type); a=Date.parse(a); b=Date.parse(b); if(m&&b>a) moves.push({a,b,m});};
  const add=(t,p)=>{t=typeof t==='number'?t:Date.parse(t); if(p&&isFinite(t)&&Math.abs(p[0])<=85&&Math.abs(p[1])<=180) pts.push({t,la:p[0],lo:p[1]});};
  const segs=Array.isArray(data)?data:data.semanticSegments||[];
  for(const s of segs){
   const a=Date.parse(s.startTime),b=Date.parse(s.endTime);
   if(s.visit){const p=ll(s.visit.topCandidate&&s.visit.topCandidate.placeLocation); add(a,p); add(b,p); if(p) stays.push({p,a,b});}
-  if(s.activity){add(a,ll(s.activity.start)); add(b,ll(s.activity.end));}
+  if(s.activity){move(s.startTime,s.endTime,s.activity.topCandidate&&s.activity.topCandidate.type);add(a,ll(s.activity.start)); add(b,ll(s.activity.end));}
   for(const q of s.timelinePath||[]) add(q.time||a+6e4*(+q.durationMinutesOffsetFromStartTime||0),ll(q.point));
  }
  for(const o of data.timelineObjects||[]){
   const v=o.placeVisit,s=o.activitySegment;
   if(v){const p=e7(v.location),a=Date.parse(v.duration.startTimestamp),b=Date.parse(v.duration.endTimestamp); add(a,p); add(b,p); if(p) stays.push({p,a,b});}
-  if(s){add(s.duration.startTimestamp,e7(s.startLocation)); add(s.duration.endTimestamp,e7(s.endLocation));}
+  if(s){move(s.duration.startTimestamp,s.duration.endTimestamp,s.activityType); add(s.duration.startTimestamp,e7(s.startLocation)); add(s.duration.endTimestamp,e7(s.endLocation));}
  }
  for(const r of data.locations||[]) if(!(r.accuracy>2000)) add(r.timestamp||+r.timestampMs,e7(r));
- return {pts,stays};
+ moves.sort((x,y)=>x.a-y.a);
+ return {pts,stays,moves};
 }
 
 function km(a,b){const r=Math.PI/180,d=Math.sin((b.la-a.la)*r/2)**2+Math.cos(a.la*r)*Math.cos(b.la*r)*Math.sin((b.lo-a.lo)*r/2)**2; return 12742*Math.asin(Math.min(1,Math.sqrt(d)));}
@@ -98,7 +112,8 @@ function build(data){
  const made=groups.map((list,i)=>{
   let lo0=home.lo; const xy=[],cum=[0];
   list.forEach((p,j)=>{let lo=p.lo; while(lo-lo0>180)lo-=360; while(lo-lo0<-180)lo+=360; lo0=lo; xy.push([mx(lo),my(p.la)]); if(j) cum.push(cum[j-1]+km(list[j-1],p));});
-  return {xy,cum,km:cum[cum.length-1],t0:list[0].t,t1:list[list.length-1].t,color:`hsl(${Math.round(i*137.5)%360} 90% 62%)`};
+  const modes=list.map((p,j)=>j?legMode(all.moves,list[j-1],p):'');
+  return {xy,cum,modes,km:cum[cum.length-1],t0:list[0].t,t1:list[list.length-1].t,color:`hsl(${Math.round(i*137.5)%360} 90% 62%)`};
  }).filter(t=>t.xy.length>1);
  trips=made;
  const auto=trips.map(t=>Math.max(.6,Math.min(2.5,Math.sqrt(t.km)/20)));
@@ -107,7 +122,7 @@ function build(data){
  let at=INTRO;
  trips.forEach((t,i)=>{t.start=at; t.len=(DUR-INTRO-OUTRO)*auto[i]/sum; at+=t.len; });
  let held=null;
- for(const t of trips){const v=fit(t.xy); const inside=held&&v.z-held.z<2.5&&t.xy.every(([x,y])=>{const s=256*2**held.z; return Math.abs(x-held.x)*s<W*.35&&Math.abs(y-held.y)*s<H*.26;});
+ for(const t of trips){const v=fit(t.xy); const inside=held&&v.z-held.z<2.5&&t.xy.every(([x,y])=>{const s=256*2**held.z; return Math.abs(x-held.x)*s<W*.4&&Math.abs(y-held.y)*s<H*.3;});
   if(!inside) held={x:v.x,y:v.y,z:v.z-.3}; t.view=held;}
  makePath();
 }
@@ -115,7 +130,7 @@ function build(data){
 function fit(xy){
  let a=1e9,b=-1e9,c=1e9,d=-1e9;
  for(const [x,y] of xy){a=Math.min(a,x);b=Math.max(b,x);c=Math.min(c,y);d=Math.max(d,y);}
- const s=Math.min(W*.66/Math.max(b-a,1e-6),H*.48/Math.max(d-c,1e-6),256*2**11);
+ const s=Math.min(W*.73/Math.max(b-a,1e-6),H*.53/Math.max(d-c,1e-6),256*2**11);
  return {x:(a+b)/2,y:(c+d)/2,z:Math.log2(s/256)};
 }
 const ease=k=>k<0?0:k>1?1:k*k*(3-2*k);
@@ -136,7 +151,7 @@ function makePath(){
 // smoothing makes the camera lag, so zoom out wherever the trip being drawn would leave the frame
 function keepInFrame(K,sum,R){
  const need=path.map((v,f)=>{const t=f/30; let z=v.z;
-  for(const q of trips) if(t>=q.start&&t<q.start+q.len) for(const [x,y] of q.xy) z=Math.min(z,Math.log2(Math.min(W*.4/Math.max(Math.abs(x-v.x),1e-9),H*.3/Math.max(Math.abs(y-v.y),1e-9))/256));
+  for(const q of trips) if(t>=q.start&&t<q.start+q.len) for(const [x,y] of q.xy) z=Math.min(z,Math.log2(Math.min(W*.45/Math.max(Math.abs(x-v.x),1e-9),H*.34/Math.max(Math.abs(y-v.y),1e-9))/256));
   return z;});
  const at=(a,i)=>a[Math.max(0,Math.min(a.length-1,i))];
  // lowest zoom nearby, then averaged: stays smooth and never zooms in past what is needed
@@ -218,7 +233,7 @@ function nearest([x,y]){
  return name;
 }
 function placeTag(p,name,color){
- g.font='700 38px system-ui,sans-serif'; g.textAlign='left'; g.textBaseline='middle';
+ g.font='700 34px Montserrat,system-ui,sans-serif'; g.textAlign='left'; g.textBaseline='middle';
  const w=g.measureText(name).width+40,x=p[0]+34+w>W-20?p[0]-34-w:p[0]+34,y=p[1]-44;
  g.beginPath(); g.roundRect(x,y-32,w,64,16); g.fillStyle='rgba(0,0,0,.75)'; g.fill(); g.lineWidth=4; g.strokeStyle=color; g.stroke();
  g.fillStyle='#fff'; g.fillText(name,x+20,y+2); g.textBaseline='alphabetic';
@@ -226,36 +241,73 @@ function placeTag(p,name,color){
 function text(s,x,y,size,color='#fff'){g.font=`800 ${size}px system-ui,sans-serif`;g.textAlign='center';g.lineWidth=size/7;g.strokeStyle='rgba(0,0,0,.7)';g.lineJoin='round';g.strokeText(s,x,y);g.fillStyle=color;g.fillText(s,x,y);}
 const day=t=>new Date(t).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
 
+const DASH={fly:[22,14],train:[26,8,4,8],metro:[14,8],walk:[1,13],cycle:[10,10],boat:[30,16]};
+const SANS='Montserrat,system-ui,sans-serif',SERIF='Cinzel,Georgia,serif';
+function words(s,x,y,size,{font=SANS,weight=600,color='#fff',space=0}={}){
+ g.save(); g.font=`${weight} ${size}px ${font}`; g.textAlign='center'; if('letterSpacing' in g) g.letterSpacing=space+'px';
+ g.shadowColor='rgba(0,0,0,.85)'; g.shadowBlur=size/4; g.shadowOffsetY=2; g.fillStyle=color; g.fillText(s,x,y,W-60); g.restore();
+}
+function shade(){ // soft darkening at top and bottom keeps text readable
+ for(const [y0,y1,a] of [[0,420,.72],[H,1420,.8]]){const gr=g.createLinearGradient(0,y0,0,y1); gr.addColorStop(0,`rgba(5,10,20,${a})`); gr.addColorStop(1,'rgba(5,10,20,0)'); g.fillStyle=gr; g.fillRect(0,Math.min(y0,y1),W,Math.abs(y1-y0));}
+}
+function route(q,P,s,draw,active){
+ const runs=[]; let tip=q.xy[0],last=P(tip),run=null,hop=false,mode=q.modes[1];
+ for(let j=1;j<q.xy.length;j++){
+  let end=q.xy[j],partial=q.cum[j]>draw;
+  if(partial){const f=(draw-q.cum[j-1])/(q.cum[j]-q.cum[j-1]||1),a=q.xy[j-1]; if(q.cum[j]-q.cum[j-1]>150) hop=true; mode=q.modes[j]; if(f<=0) break; end=[a[0]+(end[0]-a[0])*f,a[1]+(end[1]-a[1])*f];}
+  else mode=q.modes[j];
+  const p=P(end);
+  if(!partial&&j<q.xy.length-1&&q.modes[j+1]===q.modes[j]&&Math.hypot(p[0]-last[0],p[1]-last[1])<3) continue;
+  if(!run||run.mode!==q.modes[j]){run={mode:q.modes[j],pts:[last]}; runs.push(run);}
+  run.pts.push(p); last=p; tip=end; if(partial) break;
+ }
+ g.lineCap=g.lineJoin='round';
+ for(const r of runs){
+  g.beginPath(); r.pts.forEach((p,i)=>g[i?'lineTo':'moveTo'](p[0],p[1])); g.strokeStyle=q.color;
+  if(active){g.globalAlpha=.28; g.lineWidth=15; g.stroke();}
+  g.setLineDash(DASH[r.mode]||[]);
+  g.globalAlpha=active?1:.3; g.strokeStyle='#000'; g.lineWidth=active?8:5; g.stroke();
+  g.globalAlpha=active?1:.7; g.strokeStyle=q.color; g.lineWidth=active?5:3; g.stroke();
+  if(active){g.globalAlpha=.8; g.strokeStyle='#fff'; g.lineWidth=1.5; g.stroke();}
+  g.setLineDash([]); g.globalAlpha=1;
+ }
+ return {p:P(tip),at:tip,hop,mode};
+}
+function dot(p,r,c){g.beginPath();g.arc(p[0],p[1],r,0,7);g.fillStyle=c;g.fill();g.lineWidth=3;g.strokeStyle='#fff';g.stroke();}
+function badge(head,t){
+ const k=(t*1.4)%1; g.beginPath(); g.arc(head.p[0],head.p[1],32+k*36,0,7); g.strokeStyle=head.color; g.globalAlpha=1-k; g.lineWidth=3; g.stroke(); g.globalAlpha=1;
+ g.save(); g.shadowColor=head.color; g.shadowBlur=24; dot(head.p,32,'#0b1220'); g.restore();
+ g.font='34px system-ui,sans-serif'; g.textAlign='center'; g.textBaseline='middle'; g.fillStyle='#fff'; g.fillText((MODES[head.mode]||MODES.car)[0],head.p[0],head.p[1]+2); g.textBaseline='alphabetic';
+}
+const month=t=>new Date(t).toLocaleDateString('en-GB',{month:'long',year:'numeric'});
 function frame(t){
- const v=camera(t),s=256*2**v.z; drawMap(v);
+ const v=camera(t),s=256*2**v.z; drawMap(v); shade();
  const P=([x,y])=>[W/2+(x-v.x)*s,H/2+(y-v.y)*s];
  let total=0,active=null,head=null;
  trips.forEach((q,i)=>{
   if(t<q.start) return;
   const k=Math.min(1,(t-q.start)/q.len),draw=ease((k-.25)/.7)*q.km; total+=draw;
-  if(k<1){active={q,i};}
-  g.beginPath(); g.moveTo(...P(q.xy[0])); let tip=q.xy[0],hop=false;
-  for(let j=1;j<q.xy.length;j++){
-   if(q.cum[j]<=draw){const far=Math.abs(q.xy[j][0]-tip[0])*s+Math.abs(q.xy[j][1]-tip[1])*s>3; if(far){tip=q.xy[j];g.lineTo(...P(tip));} continue;}
-   const f=(draw-q.cum[j-1])/(q.cum[j]-q.cum[j-1]||1),a=q.xy[j-1],b=q.xy[j];
-   if(q.cum[j]-q.cum[j-1]>150) hop=true;
-    if(f>0){tip=[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f];g.lineTo(...P(tip));} break;
-  }
-  g.lineCap=g.lineJoin='round'; g.strokeStyle='rgba(0,0,0,.5)'; g.lineWidth=16; g.stroke(); g.strokeStyle=q.color; g.lineWidth=9; g.stroke();
-  if(k<1) head={p:P(tip),at:tip,hop,i,color:q.color};
+  const h=route(q,P,s,draw,k<1);
+  if(k<1){active={q,i}; head={...h,i,color:q.color};}
  });
- const dot=(p,r,c)=>{g.beginPath();g.arc(p[0],p[1],r,0,7);g.fillStyle=c;g.fill();g.lineWidth=5;g.strokeStyle='#fff';g.stroke();};
- dot(P([mx(home.lo),my(home.la)]),12,'#222');
- if(head){dot(head.p,20,head.color);
+ dot(P([mx(home.lo),my(home.la)]),10,'#0b1220');
+ if(head){badge(head,t);
   if(place.trip!==head.i||t<place.t||t-place.t>.25) place={t,trip:head.i,name:nearest(head.at)};
-  if(place.name&&!head.hop) placeTag(head.p,place.name,head.color);}
- text('2026 Travel Timeline',W/2,170,76);
- if(active) text(`Trip ${active.i+1} of ${trips.length} · ${day(active.q.t0)}`,W/2,255,44,active.q.color);
- else if(t>=DUR-OUTRO) text(`${trips.length} trips · ${day(Math.min(...trips.map(q=>q.t0)))} to ${day(Math.max(...trips.map(q=>q.t1)))}`,W/2,255,38);
+  if(place.name&&!head.hop) placeTag([head.p[0]+(head.p[0]>W*.6?-16:16),head.p[1]-6],place.name,head.color);}
+ words('2026 Travel Timeline',W/2,165,64,{font:SERIF,weight:700});
+ g.fillStyle='#e8c678'; g.fillRect(W/2-70,196,140,3);
+ if(active) words(`TRIP ${active.i+1} OF ${trips.length}  ·  ${month(active.q.t0).toUpperCase()}`,W/2,258,32,{color:'#f5dfaa',space:3});
+ else if(t>=DUR-OUTRO){
+  words(`${trips.length} TRIPS  ·  ${month(Math.min(...trips.map(q=>q.t0)))} to ${month(Math.max(...trips.map(q=>q.t1)))}`.toUpperCase(),W/2,258,28,{color:'#f5dfaa',space:2});
+  const by={}; for(const q of trips) for(let j=1;j<q.xy.length;j++) by[q.modes[j]]=(by[q.modes[j]]||0)+q.cum[j]-q.cum[j-1];
+  Object.entries(by).filter(e=>e[1]>=1).sort((a,b)=>b[1]-a[1]).slice(0,4).forEach(([m,d],i,a)=>words(`${MODES[m][0]} ${Math.round(d).toLocaleString('en-IN')}`,W/2+(i-(a.length-1)/2)*240,325,32));
+ }
+ words(Math.round(total).toLocaleString('en-IN')+' km',W/2,1632,112,{weight:700});
+ words(head?(MODES[head.mode]||MODES.car)[1].toUpperCase():'TRAVELLED ON TRIPS',W/2,1698,30,{color:'#f5dfaa',space:6});
  credit(1752);
- text(Math.round(total).toLocaleString('en-IN')+' km',W/2,1640,130);
- text('travelled on trips',W/2,1705,40);
- [...MAPS[source].credit,'Labels: (c) OpenStreetMap contributors, rendering (c) EOX','City names: GeoNames (CC BY 4.0), Natural Earth'].forEach((c,i)=>text(c,W/2,1798+i*30,21));
+ [...MAPS[source].credit,'Labels: (c) OpenStreetMap contributors, rendering (c) EOX','City names: GeoNames (CC BY 4.0), Natural Earth'].forEach((c,i)=>words(c,W/2,1798+i*30,20,{weight:500}));
+ // progress bar
+ g.fillStyle='rgba(255,255,255,.18)'; g.fillRect(0,H-8,W,8); g.fillStyle='#e8c678'; g.fillRect(0,H-8,W*t/DUR,8);
 }
 
 async function preload(){
@@ -290,7 +342,7 @@ $('load').onclick=async()=>{
  busy=true; run++; $('rec').disabled=true; $('dl').hidden=true;
  try{
   say('Reading file...'); build(JSON.parse(await f.text())); source=$('map').value;
-  say('Loading city names...'); const named=await loadCities(); place.trip=-1;
+  say('Loading city names...'); await Promise.race([Promise.all(['700 40px Cinzel','500 20px Montserrat','600 30px Montserrat','700 38px Montserrat'].map(f=>document.fonts.load(f))).catch(()=>{}),new Promise(r=>setTimeout(r,4000))]); const named=await loadCities(); place.trip=-1;
   tiles.clear(); labels='lab'; let m=await preload(),note='';
   if(source==='s2'&&m.ok<m.total*.98){source='bm'; m=await preload(); note=' Sentinel-2 did not load fully, so NASA Blue Marble is used.';}
   const total=Math.round(trips.reduce((s,q)=>s+q.km,0));
